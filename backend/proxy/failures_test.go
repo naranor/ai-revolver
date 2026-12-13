@@ -328,3 +328,71 @@ drain:
 		t.Fatal("Timeout waiting for recovery StatusEvent")
 	}
 }
+
+func TestNetworkTimeoutUsesBackoffNotFlatBlock(t *testing.T) {
+	ResetAllFailures()
+
+	RecordFailure("timeout-provider", "m1", 0, nil)
+
+	status, reason := GetModelStatus("timeout-provider", "m1")
+	if status != StatusBlockedTemp {
+		t.Fatalf("HTTP 0 should block temporarily, got status %v", status)
+	}
+	if reason != ReasonTimeout {
+		t.Fatalf("HTTP 0 reason = %v, want ReasonTimeout", reason)
+	}
+
+	tracker.mu.RLock()
+	track := tracker.failures["timeout-provider:m1"]
+	failureCount := track.failureCount
+	backoffLevel := track.backoffLevel
+	tracker.mu.RUnlock()
+
+	if failureCount != 1 {
+		t.Fatalf("failureCount = %d, want 1", failureCount)
+	}
+	if backoffLevel != 1 {
+		t.Fatalf("backoffLevel = %d, want 1 (exponential path, not the flat 5m default)", backoffLevel)
+	}
+}
+
+func TestOtherHTTPErrorsBlockTemporarily(t *testing.T) {
+	ResetAllFailures()
+
+	cases := []struct {
+		code     int
+		provider string
+	}{
+		{code: 403, provider: "other-403"},
+		{code: 422, provider: "other-422"},
+	}
+	for _, tc := range cases {
+		code := tc.code
+		provider := tc.provider
+		before := time.Now()
+		RecordFailure(provider, "m1", code, nil)
+		after := time.Now()
+
+		status, reason := GetModelStatus(provider, "m1")
+		if status != StatusBlockedTemp {
+			t.Fatalf("HTTP %d status = %v, want StatusBlockedTemp", code, status)
+		}
+		if reason != ReasonServerError {
+			t.Fatalf("HTTP %d reason = %v, want ReasonServerError (not fatal)", code, reason)
+		}
+
+		tracker.mu.RLock()
+		track := tracker.failures[provider+":m1"]
+		failureCount := track.failureCount
+		backoffLevel := track.backoffLevel
+		blockedUntil := track.blockedUntil
+		tracker.mu.RUnlock()
+
+		if failureCount != 0 || backoffLevel != 0 {
+			t.Fatalf("HTTP %d failureCount=%d backoffLevel=%d, want flat 5m block", code, failureCount, backoffLevel)
+		}
+		if blockedUntil.Before(before.Add(5*time.Minute)) || blockedUntil.After(after.Add(5*time.Minute)) {
+			t.Fatalf("HTTP %d blockedUntil = %v, want now+5m", code, blockedUntil)
+		}
+	}
+}
