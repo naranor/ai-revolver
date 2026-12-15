@@ -68,6 +68,9 @@ type MCPSession struct {
 	cancel     context.CancelFunc
 }
 
+// sessionIdleTimeout is how long an MCP session may stay idle before cleanup drops it.
+const sessionIdleTimeout = 30 * time.Minute
+
 // SessionManager manages MCP sessions
 type SessionManager struct {
 	sessions map[string]*MCPSession
@@ -94,7 +97,7 @@ func (sm *SessionManager) cleanupLoop() {
 func (sm *SessionManager) cleanup() {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
-	cutoff := time.Now().Add(-30 * time.Minute)
+	cutoff := time.Now().Add(-sessionIdleTimeout)
 	for id, session := range sm.sessions {
 		if session.LastActive.Before(cutoff) {
 			sm.deleteSessionUnsafe(id)
@@ -372,18 +375,7 @@ func (h *StreamableHTTPHandler) handleResourcesRead(_ context.Context, w http.Re
 		data, _ := json.MarshalIndent(stats, "", "  ")
 		content = string(data)
 	case strings.HasPrefix(uri, "ai-revolver://logs"):
-		level := zerolog.NoLevel
-		if strings.Contains(uri, "level=") {
-			parts := strings.Split(uri, "level=")
-			if len(parts) > 1 {
-				levelStr := strings.Split(parts[1], "&")[0]
-				l, parseErr := zerolog.ParseLevel(levelStr)
-				if parseErr == nil {
-					level = l
-				}
-			}
-		}
-		logs := logger.GlobalRingBuffer.Get(level)
+		logs := logsResourceSnapshot(logsLevelFromURI(uri))
 		data, _ := json.MarshalIndent(logs, "", "  ")
 		content = string(data)
 	default:
@@ -1042,6 +1034,28 @@ func writeJSONRPCError(w http.ResponseWriter, id interface{}, code int, message 
 	_ = json.NewEncoder(w).Encode(resp)
 }
 
+// logsLevelFromURI reads an optional level query from an ai-revolver://logs URI.
+// A missing or unparsable level means no filter.
+func logsLevelFromURI(uri string) zerolog.Level {
+	level := zerolog.NoLevel
+	if strings.Contains(uri, "level=") {
+		parts := strings.Split(uri, "level=")
+		if len(parts) > 1 {
+			levelStr := strings.Split(parts[1], "&")[0]
+			if parsed, err := zerolog.ParseLevel(levelStr); err == nil {
+				level = parsed
+			}
+		}
+	}
+	return level
+}
+
+// logsResourceSnapshot reads the in-memory log ring for resources/read.
+// Tests replace it so assertions do not share the process-wide buffer.
+var logsResourceSnapshot = func(level zerolog.Level) []logger.LogEntry {
+	return logger.GlobalRingBuffer.Get(level)
+}
+
 func getStringParam(m map[string]interface{}, key string) string {
 	if v, ok := m[key].(string); ok {
 		return v
@@ -1059,20 +1073,23 @@ var (
 )
 
 func init() {
-	OnPersistentFailure = func(provider string, lastError error) {
-		samplingMu.Lock()
-		defer samplingMu.Unlock()
+	OnPersistentFailure = notePersistentFailure
+}
 
-		lastTime, ok := lastSamplingTime[provider]
-		if ok && time.Since(lastTime) < samplingCooldown {
-			return
-		}
+// notePersistentFailure applies the per-provider sampling cooldown, then broadcasts.
+func notePersistentFailure(provider string, lastError error) {
+	samplingMu.Lock()
+	defer samplingMu.Unlock()
 
-		lastSamplingTime[provider] = time.Now()
+	lastTime, ok := lastSamplingTime[provider]
+	if ok && time.Since(lastTime) < samplingCooldown {
+		return
+	}
 
-		if mcpHandler != nil {
-			mcpHandler.broadcastSamplingRequest(provider, lastError)
-		}
+	lastSamplingTime[provider] = time.Now()
+
+	if mcpHandler != nil {
+		mcpHandler.broadcastSamplingRequest(provider, lastError)
 	}
 }
 
@@ -1147,4 +1164,3 @@ func HandleMCPEndpoint(w http.ResponseWriter, r *http.Request) {
 	})
 	mcpHandler.Handle(w, r)
 }
-
