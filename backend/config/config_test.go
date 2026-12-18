@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -407,6 +408,138 @@ func TestProvider_IsNativeOllama(t *testing.T) {
 				t.Errorf("Provider.IsNativeOllama() = %v, want %v", got, tt.expected)
 			}
 		})
+	}
+}
+
+func restoreConfigState(path string, cfg Config, write func(string, []byte, os.FileMode) error, rename func(string, string) error) {
+	mu.Lock()
+	configPath = path
+	globalConfig = cfg
+	writeFile = write
+	renameFile = rename
+	mu.Unlock()
+}
+
+func TestUpdateConfig_BackupReadErrorLeavesMemory(t *testing.T) {
+	mu.Lock()
+	prevPath, prevCfg := configPath, globalConfig
+	prevWrite, prevRename := writeFile, renameFile
+	configPath = t.TempDir()
+	globalConfig = Config{Providers: []Provider{{Name: "kept"}}, MaxRetries: 5}
+	mu.Unlock()
+	t.Cleanup(func() { restoreConfigState(prevPath, prevCfg, prevWrite, prevRename) })
+
+	body, err := json.Marshal(Config{Providers: []Provider{{Name: "changed"}}, MaxRetries: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = UpdateConfig(body)
+	if err == nil || !strings.Contains(err.Error(), "backup") {
+		t.Fatalf("expected backup read error, got %v", err)
+	}
+	mu.RLock()
+	name := ""
+	if len(globalConfig.Providers) > 0 {
+		name = globalConfig.Providers[0].Name
+	}
+	mu.RUnlock()
+	if name != "kept" {
+		t.Fatalf("in-memory config name = %q, want kept", name)
+	}
+}
+
+func TestUpdateConfig_WriteErrorDoesNotPublish(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	initial := Config{Providers: []Provider{{Name: "kept"}}, MaxRetries: 5}
+	data, err := json.Marshal(initial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfgPath, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	mu.Lock()
+	prevPath, prevCfg := configPath, globalConfig
+	prevWrite, prevRename := writeFile, renameFile
+	configPath = cfgPath
+	globalConfig = initial
+	writeFile = func(string, []byte, os.FileMode) error { return errors.New("disk full") }
+	mu.Unlock()
+	t.Cleanup(func() { restoreConfigState(prevPath, prevCfg, prevWrite, prevRename) })
+
+	next := initial
+	next.Providers = []Provider{{Name: "changed"}}
+	body, err := json.Marshal(next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := UpdateConfig(body); err == nil || !strings.Contains(err.Error(), "disk full") {
+		t.Fatalf("expected write error, got %v", err)
+	}
+
+	mu.RLock()
+	name := globalConfig.Providers[0].Name
+	mu.RUnlock()
+	if name != "kept" {
+		t.Fatalf("in-memory config name = %q, want kept", name)
+	}
+	onDisk, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(onDisk), "kept") || strings.Contains(string(onDisk), "changed") {
+		t.Fatalf("config file changed: %s", onDisk)
+	}
+}
+
+func TestUpdateConfig_RenameErrorRemovesTempAndLeavesMemory(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	initial := Config{Providers: []Provider{{Name: "kept"}}, MaxRetries: 5}
+	data, err := json.Marshal(initial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfgPath, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	mu.Lock()
+	prevPath, prevCfg := configPath, globalConfig
+	prevWrite, prevRename := writeFile, renameFile
+	configPath = cfgPath
+	globalConfig = initial
+	renameFile = func(string, string) error { return errors.New("cross-device link") }
+	mu.Unlock()
+	t.Cleanup(func() { restoreConfigState(prevPath, prevCfg, prevWrite, prevRename) })
+
+	next := initial
+	next.Providers = []Provider{{Name: "changed"}}
+	body, err := json.Marshal(next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := UpdateConfig(body); err == nil || !strings.Contains(err.Error(), "rename") {
+		t.Fatalf("expected rename error, got %v", err)
+	}
+	if _, err := os.Stat(cfgPath + ".tmp"); !os.IsNotExist(err) {
+		t.Fatalf("temp config file still present: %v", err)
+	}
+
+	mu.RLock()
+	name := globalConfig.Providers[0].Name
+	mu.RUnlock()
+	if name != "kept" {
+		t.Fatalf("in-memory config name = %q, want kept", name)
+	}
+	onDisk, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(onDisk), "changed") {
+		t.Fatalf("renamed config was published: %s", onDisk)
 	}
 }
 
