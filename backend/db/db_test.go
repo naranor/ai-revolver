@@ -162,6 +162,26 @@ func TestPeriodToWhereClause(t *testing.T) {
 	}
 }
 
+func TestCloseFlushesAndReopens(t *testing.T) {
+	LogRequest("close-flush-probe", "model", 201, 7, true)
+	LogError("close-flush-probe", "probe", "flush me")
+
+	if err := Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if err := DB.Ping(); err == nil {
+		t.Fatal("database still accepts queries after Close")
+	}
+
+	initialized = false
+	if err := InitDB(":memory:"); err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	if err := RecordStatsHistory(); err != nil {
+		t.Fatalf("history after reopen: %v", err)
+	}
+}
+
 func TestBuildWhereClause(t *testing.T) {
 	tests := []struct {
 		existing  string
