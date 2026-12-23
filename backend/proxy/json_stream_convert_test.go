@@ -70,6 +70,23 @@ func TestStreamOpenAIJSONConvertsThinkingArray(t *testing.T) {
 	}
 }
 
+func TestStreamOpenAIJSONConvertsToolCallsAndReasoning(t *testing.T) {
+	resp := jsonUpstream(`{"choices":[{"message":{"role":"assistant","content":"","reasoning_content":"because","tool_calls":[{"id":"c1","type":"function","function":{"name":"lookup","arguments":"{}"}}]}}]}`)
+	w := httptest.NewRecorder()
+
+	_, err := streamOpenAIResponse(resp, w, w)
+	if err != nil {
+		t.Fatalf("tool-call JSON stream: %v", err)
+	}
+	out := w.Body.String()
+	if !strings.Contains(out, "lookup") || !strings.Contains(out, "tool_calls") {
+		t.Fatalf("JSON tool_calls were not converted to SSE: %q", out)
+	}
+	if !strings.Contains(out, "because") || !strings.Contains(out, "reasoning_content") {
+		t.Fatalf("JSON reasoning was not converted to SSE: %q", out)
+	}
+}
+
 func TestStreamOpenAIJSONRejectsEmptyAndInvalidBodies(t *testing.T) {
 	t.Run("empty completion", func(t *testing.T) {
 		resp := jsonUpstream(`{"choices":[{"message":{"role":"assistant","content":"  "}}]}`)

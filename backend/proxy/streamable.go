@@ -383,7 +383,7 @@ func (h *StreamableHTTPHandler) handleResourcesRead(_ context.Context, w http.Re
 				}
 			}
 		}
-		logs := logger.GlobalRingBuffer.Get(level)
+		logs := logsResourceSnapshot(level)
 		data, _ := json.MarshalIndent(logs, "", "  ")
 		content = string(data)
 	default:
@@ -848,7 +848,7 @@ func (h *StreamableHTTPHandler) handleReadLogsTool(_ context.Context, w http.Res
 		limit = int(limitVal)
 	}
 
-	logs := logger.GlobalRingBuffer.Get(level)
+	logs := logSnapshot(level)
 
 	// Apply limit if specified (return last N entries)
 	if limit > 0 && limit < len(logs) {
@@ -1042,6 +1042,18 @@ func writeJSONRPCError(w http.ResponseWriter, id interface{}, code int, message 
 	_ = json.NewEncoder(w).Encode(resp)
 }
 
+// logSnapshot reads the in-memory log ring at or above level.
+// Tests replace it so assertions do not share the process-wide buffer.
+var logSnapshot = func(level zerolog.Level) []logger.LogEntry {
+	return logger.GlobalRingBuffer.Get(level)
+}
+
+// logsResourceSnapshot reads the in-memory log ring for resources/read.
+// Tests replace it so assertions do not share the process-wide buffer.
+var logsResourceSnapshot = func(level zerolog.Level) []logger.LogEntry {
+	return logger.GlobalRingBuffer.Get(level)
+}
+
 func getStringParam(m map[string]interface{}, key string) string {
 	if v, ok := m[key].(string); ok {
 		return v
@@ -1147,4 +1159,3 @@ func HandleMCPEndpoint(w http.ResponseWriter, r *http.Request) {
 	})
 	mcpHandler.Handle(w, r)
 }
-
