@@ -43,6 +43,33 @@ func TestRetryLimit(t *testing.T) {
 	}
 }
 
+func TestStreamingRetryLimit(t *testing.T) {
+	ResetTestState()
+	multiMock := NewMultiMockServer().
+		Add("fast", MockResponseConfig{Success: false, StatusCode: 500}).
+		Add("medium", MockResponseConfig{Success: false, StatusCode: 500}).
+		Add("slow", MockResponseConfig{Success: false, StatusCode: 500})
+	defer multiMock.Stop()
+
+	cfg := TestConfigWithMultiMock(multiMock)
+	cfg.MaxRetries = 2
+	config.LoadTestConfig(cfg)
+
+	rr := httptest.NewRecorder()
+	_, err := Stream(context.Background(), Request{Model: "auto", Stream: true}, rr)
+	if err == nil {
+		t.Fatal("expected stream error after retry limit")
+	}
+
+	count1 := multiMock.GetRequestCount("fast")
+	count2 := multiMock.GetRequestCount("medium")
+	count3 := multiMock.GetRequestCount("slow")
+	if count1+count2+count3 != 2 {
+		t.Errorf("Expected 2 stream attempts total, got %d (fast:%d, medium:%d, slow:%d)",
+			count1+count2+count3, count1, count2, count3)
+	}
+}
+
 func Test400ErrorFailover(t *testing.T) {
 	ResetTestState()
 	multiMock := NewMultiMockServer().

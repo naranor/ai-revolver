@@ -543,6 +543,35 @@ func TestUpdateConfig_RenameErrorRemovesTempAndLeavesMemory(t *testing.T) {
 	}
 }
 
+func TestBackupConfigNoopsWhenMissingOrUnset(t *testing.T) {
+	mu.Lock()
+	prevPath := configPath
+	mu.Unlock()
+	t.Cleanup(func() {
+		mu.Lock()
+		configPath = prevPath
+		mu.Unlock()
+	})
+
+	mu.Lock()
+	configPath = ""
+	mu.Unlock()
+	if err := backupConfig(); err != nil {
+		t.Fatalf("empty config path backup: %v", err)
+	}
+
+	missing := filepath.Join(t.TempDir(), "absent.json")
+	mu.Lock()
+	configPath = missing
+	mu.Unlock()
+	if err := backupConfig(); err != nil {
+		t.Fatalf("missing config backup: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(missing), "backups")); !os.IsNotExist(err) {
+		t.Fatalf("missing config created a backups dir: %v", err)
+	}
+}
+
 func TestSetConfigPath(t *testing.T) {
 	// Save original
 	mu.Lock()

@@ -1,6 +1,8 @@
 package db
 
 import (
+	"database/sql"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -179,6 +181,79 @@ func TestCloseFlushesAndReopens(t *testing.T) {
 	}
 	if err := RecordStatsHistory(); err != nil {
 		t.Fatalf("history after reopen: %v", err)
+	}
+}
+
+func TestInitDBMigratesLegacyRequestsTable(t *testing.T) {
+	if err := Close(); err != nil {
+		t.Fatalf("close before legacy open: %v", err)
+	}
+	initialized = false
+
+	path := filepath.Join(t.TempDir(), "legacy.db")
+	legacy, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatalf("open legacy db: %v", err)
+	}
+	_, err = legacy.Exec(`CREATE TABLE requests (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		timestamp DATETIME NOT NULL,
+		provider TEXT NOT NULL,
+		model TEXT NOT NULL,
+		status INTEGER NOT NULL,
+		latency_ms INTEGER NOT NULL
+	)`)
+	if err != nil {
+		_ = legacy.Close()
+		t.Fatalf("create legacy requests table: %v", err)
+	}
+	if _, err := legacy.Exec(`INSERT INTO requests (timestamp, provider, model, status, latency_ms) VALUES ('2020-01-01 00:00:00', 'legacy', 'm1', 200, 11)`); err != nil {
+		_ = legacy.Close()
+		t.Fatalf("seed legacy row: %v", err)
+	}
+	if err := legacy.Close(); err != nil {
+		t.Fatalf("close legacy db: %v", err)
+	}
+
+	if err := InitDB(path); err != nil {
+		t.Fatalf("InitDB legacy: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = Close()
+		initialized = false
+		if err := InitDB(":memory:"); err != nil {
+			t.Errorf("restore memory db: %v", err)
+		}
+	})
+
+	var columnCount int
+	if err := DB.QueryRow("SELECT COUNT(*) FROM pragma_table_info('requests') WHERE name='is_warmup'").Scan(&columnCount); err != nil {
+		t.Fatalf("pragma is_warmup: %v", err)
+	}
+	if columnCount != 1 {
+		t.Fatalf("is_warmup column count = %d, want 1", columnCount)
+	}
+
+	var legacyCount int
+	if err := DB.QueryRow("SELECT COUNT(*) FROM requests WHERE provider = 'legacy'").Scan(&legacyCount); err != nil {
+		t.Fatalf("read legacy row: %v", err)
+	}
+	if legacyCount != 1 {
+		t.Fatalf("legacy rows = %d, want 1", legacyCount)
+	}
+
+	LogRequest("migrated", "m2", 200, 9, true)
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		var warmupCount int
+		err := DB.QueryRow("SELECT COUNT(*) FROM requests WHERE provider = 'migrated' AND is_warmup = 1").Scan(&warmupCount)
+		if err == nil && warmupCount == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("warmup row not written after migration: count=%d err=%v", warmupCount, err)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 
