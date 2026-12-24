@@ -459,3 +459,26 @@ func TestMCPProbeAndOptimizeUseUpstreamResult(t *testing.T) {
 		t.Fatalf("successful models = %+v", models)
 	}
 }
+
+func TestMCPOptimizeAndUpdateRejectUnknownTargets(t *testing.T) {
+	h := withMCPConfig(t, sampleLoadoutConfig())
+
+	missingOptimize := callMCPTool(t, h, 1, "optimize_provider", map[string]interface{}{
+		"provider": "missing",
+	})
+	requireToolError(t, missingOptimize, -32602, "not found")
+	if len(config.GetConfig().Providers) != 3 {
+		t.Fatal("unknown optimize_provider changed the provider list")
+	}
+
+	missingModel := callMCPTool(t, h, 2, "update_model", map[string]interface{}{
+		"provider":  "beta",
+		"model":     "nope",
+		"reasoning": true,
+	})
+	requireToolError(t, missingModel, -32602, "not found")
+	beta := providerByName(t, "beta")
+	if beta.Models[0].Name != "b1" || beta.Models[0].Reasoning {
+		t.Fatalf("failed update_model mutated beta: %+v", beta.Models)
+	}
+}

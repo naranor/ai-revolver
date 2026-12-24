@@ -107,6 +107,59 @@ func TestStatsHandler(t *testing.T) {
 	if model["is_blocked"] != true {
 		t.Error("Expected model to be blocked")
 	}
+	if model["is_slow"] != true {
+		t.Error("Expected blocked model to be marked slow")
+	}
+	if model["blocked_latency"] != 1234.0 {
+		t.Errorf("blocked_latency = %v, want 1234", model["blocked_latency"])
+	}
+	if model["last_code"] != 500.0 {
+		t.Errorf("last_code = %v, want 500", model["last_code"])
+	}
+}
+
+func TestStatsHandlerMarksUnblockedModels(t *testing.T) {
+	originalGetStatsWithPeriod := db.GetStatsWithPeriod
+	db.GetStatsWithPeriod = func(_ string) (map[string]interface{}, error) {
+		return map[string]interface{}{
+			"models": []map[string]interface{}{
+				{"provider": "live", "model": "alpha"},
+			},
+		}, nil
+	}
+	defer func() { db.GetStatsWithPeriod = originalGetStatsWithPeriod }()
+
+	originalGetBlockedModels := proxy.GetBlockedModels
+	proxy.GetBlockedModels = func() map[string]map[string]interface{} {
+		return map[string]map[string]interface{}{}
+	}
+	defer func() { proxy.GetBlockedModels = originalGetBlockedModels }()
+
+	req, err := http.NewRequestWithContext(context.Background(), "GET", "/api/v1/stats", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rr := httptest.NewRecorder()
+	statsHandler(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d", rr.Code)
+	}
+
+	var stats map[string]interface{}
+	if err := json.Unmarshal(rr.Body.Bytes(), &stats); err != nil {
+		t.Fatal(err)
+	}
+	models, _ := stats["models"].([]interface{})
+	if len(models) != 1 {
+		t.Fatalf("models = %#v", stats["models"])
+	}
+	model, _ := models[0].(map[string]interface{})
+	if model["is_blocked"] != false {
+		t.Errorf("is_blocked = %v, want false", model["is_blocked"])
+	}
+	if model["is_slow"] != false {
+		t.Errorf("is_slow = %v, want false", model["is_slow"])
+	}
 }
 
 func TestStatsHandler_Error(t *testing.T) {
@@ -297,6 +350,19 @@ func TestModelsHandler(t *testing.T) {
 		}
 		if models.Data[0].Capabilities["reasoning"] != true {
 			t.Errorf("auto.reasoning = %v, want true", models.Data[0].Capabilities["reasoning"])
+		}
+	})
+
+	t.Run("post is method not allowed", func(t *testing.T) {
+		req, err := http.NewRequestWithContext(context.Background(),
+			"POST", "/api/v1/models", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rr := httptest.NewRecorder()
+		http.HandlerFunc(modelsHandler).ServeHTTP(rr, req)
+		if rr.Code != http.StatusMethodNotAllowed {
+			t.Fatalf("status = %d, want 405", rr.Code)
 		}
 	})
 }

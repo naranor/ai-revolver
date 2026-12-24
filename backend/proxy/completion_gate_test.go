@@ -62,6 +62,28 @@ func TestIsEmptyCompletionEdgeCases(t *testing.T) {
 		t.Fatal("response with no choices is empty")
 	}
 
+	thinkingTextField := &Response{Choices: []Choice{{
+		Message: Message{Content: []interface{}{
+			map[string]interface{}{"type": "thinking", "text": "plan via text"},
+		}},
+	}}}
+	if isEmptyCompletion(thinkingTextField) {
+		t.Fatal("thinking block with text field must count as a completion")
+	}
+
+	untypedThinking := &Response{Choices: []Choice{{
+		Message: Message{Content: []interface{}{
+			map[string]interface{}{"thinking": "bare thinking key"},
+		}},
+	}}}
+	if isEmptyCompletion(untypedThinking) {
+		t.Fatal("content block with thinking key must count as a completion")
+	}
+
+	if !messageLacksContent(nil) {
+		t.Fatal("nil message lacks content")
+	}
+
 	for _, raw := range []string{"", "null", "[]", "  [] "} {
 		msg := &Message{ToolCalls: json.RawMessage(raw), Content: ""}
 		if !messageLacksContent(msg) {

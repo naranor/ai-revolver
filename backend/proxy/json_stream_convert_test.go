@@ -96,6 +96,37 @@ func TestStreamOpenAIJSONRejectsEmptyAndInvalidBodies(t *testing.T) {
 	})
 }
 
+func TestStreamOpenAIJSONConvertsToolCallID(t *testing.T) {
+	resp := jsonUpstream(`{"choices":[{"message":{"role":"tool","content":"sunny","tool_call_id":"call_42"}}]}`)
+	w := httptest.NewRecorder()
+
+	_, err := streamOpenAIResponse(resp, w, w)
+	if err != nil {
+		t.Fatalf("tool result JSON stream: %v", err)
+	}
+	out := w.Body.String()
+	if !strings.Contains(out, `"tool_call_id":"call_42"`) {
+		t.Fatalf("tool_call_id was dropped from SSE conversion: %q", out)
+	}
+	if !strings.Contains(out, `"content":"sunny"`) {
+		t.Fatalf("tool result content was dropped from SSE conversion: %q", out)
+	}
+}
+
+func TestStreamOpenAIJSONUsesDeltaWhenMessageEmpty(t *testing.T) {
+	resp := jsonUpstream(`{"choices":[{"message":{"role":"assistant","content":""},"delta":{"content":"from-delta"}}]}`)
+	w := httptest.NewRecorder()
+
+	_, err := streamOpenAIResponse(resp, w, w)
+	if err != nil {
+		t.Fatalf("delta-only JSON stream: %v", err)
+	}
+	out := w.Body.String()
+	if !strings.Contains(out, `"content":"from-delta"`) {
+		t.Fatalf("delta content was dropped from SSE conversion: %q", out)
+	}
+}
+
 func TestStreamResponseRequiresFlusher(t *testing.T) {
 	resp := jsonUpstream(`{"choices":[{"message":{"role":"assistant","content":"hi"}}]}`)
 	w := &statusOnlyWriter{}

@@ -245,3 +245,72 @@ func TestStreamableHTTPHandler_ModelsListIncludesAuto(t *testing.T) {
 		t.Errorf("auto description mismatch: %q", desc)
 	}
 }
+
+func TestStreamableHTTPHandler_ModelsListOmitsDisabledProviders(t *testing.T) {
+	logger.Init(false)
+	config.ResetTestConfig()
+
+	config.LoadTestConfig(config.Config{
+		Providers: []config.Provider{
+			{
+				Name:    "live",
+				APIKey:  "k",
+				Enabled: BoolPtr(true),
+				Models:  []config.Model{{Name: "alpha", MaxTokens: 16, Tools: true}},
+			},
+			{
+				Name:    "disarmed",
+				APIKey:  "k",
+				Enabled: BoolPtr(false),
+				Models:  []config.Model{{Name: "hidden", MaxTokens: 8, Reasoning: true}},
+			},
+		},
+	})
+
+	handler := NewStreamableHTTPHandler()
+	reqBody := JSONRPCRequest{JSONRPC: "2.0", ID: 1, Method: "models/list"}
+	data, _ := json.Marshal(reqBody)
+	req := httptest.NewRequest(http.MethodPost, "/mcp", bytes.NewBuffer(data))
+	w := httptest.NewRecorder()
+	session := handler.sessions.CreateSession("models-list-disabled")
+	req.Header.Set(HeaderMCPSessionID, session.ID)
+	handler.Handle(w, req)
+
+	var resp JSONRPCResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if resp.Error != nil {
+		t.Fatalf("rpc error: %v", resp.Error)
+	}
+	result, ok := resp.Result.(map[string]interface{})
+	if !ok {
+		t.Fatalf("result type %T", resp.Result)
+	}
+	models, ok := result["models"].([]interface{})
+	if !ok {
+		t.Fatalf("expected models, got %#v", result["models"])
+	}
+
+	seen := map[string]bool{}
+	for _, raw := range models {
+		m, _ := raw.(map[string]interface{})
+		id, _ := m["id"].(string)
+		provider, _ := m["provider"].(string)
+		seen[provider+"/"+id] = true
+		if provider == "disarmed" || id == "hidden" {
+			t.Fatalf("disabled provider leaked into models/list: %#v", m)
+		}
+	}
+	if !seen["live/alpha"] {
+		t.Fatalf("enabled model missing from models/list: %#v", models)
+	}
+	auto, _ := models[0].(map[string]interface{})
+	caps, _ := auto["capabilities"].(map[string]interface{})
+	if caps["reasoning"] != false {
+		t.Fatalf("auto.reasoning = %v, want false when only disabled model reasons", caps["reasoning"])
+	}
+	if count, _ := result["count"].(float64); int(count) != len(models) {
+		t.Fatalf("count = %v, models = %d", result["count"], len(models))
+	}
+}

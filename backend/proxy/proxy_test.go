@@ -221,6 +221,23 @@ func TestTransformMessages(t *testing.T) {
 	}
 }
 
+func TestTransformMessagesForwardsToolCalls(t *testing.T) {
+	calls := json.RawMessage(`[{"id":"call_9","type":"function","function":{"name":"lookup","arguments":"{}"}}]`)
+	result := transformMessages([]Message{
+		{Role: "assistant", Content: "", ToolCalls: calls},
+	})
+	if len(result) != 1 {
+		t.Fatalf("Expected 1 message, got %d", len(result))
+	}
+	got, ok := result[0]["tool_calls"].(json.RawMessage)
+	if !ok {
+		t.Fatalf("tool_calls type %T", result[0]["tool_calls"])
+	}
+	if string(got) != string(calls) {
+		t.Fatalf("tool_calls = %s, want %s", got, calls)
+	}
+}
+
 func TestSortedProviders(t *testing.T) {
 	providers := []config.Provider{
 		{Name: "low", Priority: 3, Enabled: BoolPtr(true)},
