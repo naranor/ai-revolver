@@ -113,3 +113,24 @@ func TestBuildOllamaBodyHyperparameters(t *testing.T) {
 		t.Fatal("native provider must use the ollama decoder")
 	}
 }
+
+func TestBuildOllamaBodyKeepsNativeFormat(t *testing.T) {
+	raw, err := json.Marshal(map[string]interface{}{"format": "json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := buildOllamaBody("llama3", Request{
+		Messages: []Message{{Role: "user", Content: "json please"}},
+		RawBody:  raw,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload map[string]interface{}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload["format"] != "json" {
+		t.Fatalf("format = %v, want json", payload["format"])
+	}
+}

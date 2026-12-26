@@ -1,6 +1,8 @@
 package db
 
 import (
+	"database/sql"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -179,6 +181,72 @@ func TestCloseFlushesAndReopens(t *testing.T) {
 	}
 	if err := RecordStatsHistory(); err != nil {
 		t.Fatalf("history after reopen: %v", err)
+	}
+}
+
+func TestInitDBMigratesLegacyStatsHistoryAvgLatency(t *testing.T) {
+	if err := Close(); err != nil {
+		t.Fatalf("close before legacy open: %v", err)
+	}
+	initialized = false
+
+	path := filepath.Join(t.TempDir(), "legacy-history.db")
+	legacy, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatalf("open legacy db: %v", err)
+	}
+	_, err = legacy.Exec(`CREATE TABLE stats_history (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		timestamp DATETIME NOT NULL,
+		total_requests INTEGER NOT NULL,
+		successful_requests INTEGER NOT NULL,
+		failed_requests INTEGER NOT NULL,
+		rate_limit_events INTEGER NOT NULL,
+		error_events INTEGER NOT NULL
+	)`)
+	if err != nil {
+		_ = legacy.Close()
+		t.Fatalf("create legacy stats_history: %v", err)
+	}
+	_, err = legacy.Exec(`INSERT INTO stats_history
+		(timestamp, total_requests, successful_requests, failed_requests, rate_limit_events, error_events)
+		VALUES ('2020-01-01 00:00:00', 4, 3, 1, 0, 1)`)
+	if err != nil {
+		_ = legacy.Close()
+		t.Fatalf("seed legacy history: %v", err)
+	}
+	if err := legacy.Close(); err != nil {
+		t.Fatalf("close legacy db: %v", err)
+	}
+
+	if err := InitDB(path); err != nil {
+		t.Fatalf("InitDB legacy history: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = Close()
+		initialized = false
+		if err := InitDB(":memory:"); err != nil {
+			t.Errorf("restore memory db: %v", err)
+		}
+	})
+
+	var columnCount int
+	if err := DB.QueryRow("SELECT COUNT(*) FROM pragma_table_info('stats_history') WHERE name='avg_latency'").Scan(&columnCount); err != nil {
+		t.Fatalf("pragma avg_latency: %v", err)
+	}
+	if columnCount != 1 {
+		t.Fatalf("avg_latency column count = %d, want 1", columnCount)
+	}
+
+	history, err := GetStatsHistory(10)
+	if err != nil {
+		t.Fatalf("GetStatsHistory after migration: %v", err)
+	}
+	if len(history) != 1 {
+		t.Fatalf("history points = %d, want 1", len(history))
+	}
+	if history[0]["avg_latency"] != 0 {
+		t.Fatalf("migrated avg_latency = %v, want 0", history[0]["avg_latency"])
 	}
 }
 

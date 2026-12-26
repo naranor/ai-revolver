@@ -646,6 +646,24 @@ func TestReasoningEffortFollowsModelCapability(t *testing.T) {
 			t.Error("failover to opencode must strip OpenRouter-shaped reasoning")
 		}
 	})
+
+	t.Run("openai-compatible reasoning model keeps reasoning_effort", func(t *testing.T) {
+		provider := config.Provider{
+			Name:   "openai",
+			Models: []config.Model{{Name: "alpha", Reasoning: true}},
+		}
+		body, err := buildRequestBody(provider, "alpha", req)
+		if err != nil {
+			t.Fatalf("buildRequestBody() error = %v", err)
+		}
+		payload := decode(t, body)
+		if payload["reasoning_effort"] != "high" {
+			t.Errorf("reasoning_effort = %v, want high", payload["reasoning_effort"])
+		}
+		if _, ok := payload["reasoning"]; ok {
+			t.Error("openai-compatible default must not rewrite reasoning_effort into reasoning.effort")
+		}
+	})
 }
 
 func TestAutoModelCapabilities(t *testing.T) {

@@ -96,6 +96,44 @@ func TestStreamOpenAIJSONRejectsEmptyAndInvalidBodies(t *testing.T) {
 	})
 }
 
+func TestStreamOpenAIJSONConvertsCharsetContentType(t *testing.T) {
+	resp := &http.Response{
+		Header: http.Header{"Content-Type": []string{"application/json; charset=utf-8"}},
+		Body:   io.NopCloser(strings.NewReader(`{"choices":[{"message":{"role":"assistant","content":"charset-ok"}}]}`)),
+	}
+	w := httptest.NewRecorder()
+
+	_, err := streamOpenAIResponse(resp, w, w)
+	if err != nil {
+		t.Fatalf("charset JSON stream: %v", err)
+	}
+	out := w.Body.String()
+	if !strings.Contains(out, `"content":"charset-ok"`) {
+		t.Fatalf("charset JSON completion was not converted to SSE: %q", out)
+	}
+}
+
+func TestStreamOpenAIJSONDoesNotTreatSSEAsJSON(t *testing.T) {
+	resp := &http.Response{
+		Header: http.Header{"Content-Type": []string{"text/event-stream"}},
+		Body: io.NopCloser(strings.NewReader(
+			"data: {\"choices\":[{\"delta\":{\"content\":\"from-sse\"}}]}\n\ndata: [DONE]\n\n",
+		)),
+	}
+	w := httptest.NewRecorder()
+
+	done, err := streamOpenAIResponse(resp, w, w)
+	if err != nil {
+		t.Fatalf("SSE stream: %v", err)
+	}
+	if !done {
+		t.Fatal("SSE stream with [DONE] must report upstreamDone")
+	}
+	if !strings.Contains(w.Body.String(), "from-sse") {
+		t.Fatalf("SSE content missing: %q", w.Body.String())
+	}
+}
+
 func TestStreamResponseRequiresFlusher(t *testing.T) {
 	resp := jsonUpstream(`{"choices":[{"message":{"role":"assistant","content":"hi"}}]}`)
 	w := &statusOnlyWriter{}

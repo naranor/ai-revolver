@@ -1164,4 +1164,20 @@ func TestFindOpenAIModel(t *testing.T) {
 			t.Errorf("Expected 200 for non-list response, got %d", rr.Code)
 		}
 	})
+
+	t.Run("skips non-object list entries", func(t *testing.T) {
+		body := io.NopCloser(bytes.NewReader([]byte(`{"object":"list","data":["skip-me",{"id":"gpt-4","object":"model"}]}`)))
+		rr := httptest.NewRecorder()
+		FindOpenAIModel(rr, body, "gpt-4")
+		if rr.Code != http.StatusOK {
+			t.Fatalf("Expected 200 after skipping a non-object entry, got %d", rr.Code)
+		}
+		var result map[string]interface{}
+		if err := json.Unmarshal(rr.Body.Bytes(), &result); err != nil {
+			t.Fatalf("Failed to unmarshal response: %v", err)
+		}
+		if result["id"] != "gpt-4" {
+			t.Errorf("Expected id 'gpt-4', got %v", result["id"])
+		}
+	})
 }
