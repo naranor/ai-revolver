@@ -13,9 +13,92 @@
 
 <br>
 
-![Architecture](architecture.svg)
+[![Architecture diagram](https://gitdiagram.com/diagram-badge.svg)](https://gitdiagram.com/naranor/ai-revolver?utm_source=readme&utm_medium=badge)
 
 </div>
+
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"darkMode":true,"background":"#0a0b0c","primaryColor":"#141619","primaryTextColor":"#e1e4e8","primaryBorderColor":"#c6962d","lineColor":"#c6962d","textColor":"#e1e4e8","mainBkg":"#141619","nodeBorder":"#c6962d","clusterBkg":"#141619","clusterBorder":"#c6962d","titleColor":"#e1e4e8","edgeLabelBackground":"#141619","nodeTextColor":"#e1e4e8","tertiaryColor":"#1c1f23"}}}%%
+flowchart TD
+
+subgraph group_gateway["API Gateway"]
+  node_api["HTTP API<br/>[main.go]"]
+  node_mcp["MCP Endpoint<br/>[streamable.go]"]
+end
+
+subgraph group_routing["Model Routing"]
+  node_proxy["Request Proxy<br/>[proxy.go]"]
+  node_selection["Model Selection<br/>[selector.go]"]
+  node_health["Model Health<br/>[failures.go]"]
+  node_warmup["Model Warmup<br/>[warmup.go]"]
+  node_capabilities["Provider Capabilities"]
+end
+
+subgraph group_operations["Operations"]
+  node_config["Configuration<br/>[config.go]"]
+  node_loadout["MCP Loadout Tools<br/>[mcp_loadout.go]"]
+  node_tools["MCP Operations Tools<br/>[mcp_tools.go]"]
+  node_logger["Async Logging<br/>[logger.go]"]
+  node_logbuffer["Log Ring Buffer<br/>[ring_buffer.go]"]
+end
+
+subgraph group_dashboard["Web Dashboard"]
+  node_app["Dashboard App<br/>[App.js]"]
+  node_configui["Configuration UI<br/>[Config.js]"]
+  node_statsui["Analytics UI<br/>[Stats.js]"]
+  node_testui["Model Test UI<br/>[Test.js]"]
+end
+
+subgraph group_persistence["State and Analytics"]
+  node_database[("SQLite Statistics<br/>[db.go]")]
+end
+
+node_agent(("AI Agent"))
+node_upstream{{"LLM Providers"}}
+node_operator(("Operator"))
+
+node_agent -->|"sends requests"| node_api
+node_api -->|"forwards completions"| node_proxy
+node_agent -->|"calls tools"| node_mcp
+node_proxy -.->|"selects candidates"| node_selection
+node_proxy -.->|"tracks failures"| node_health
+node_proxy -->|"forwards requests"| node_upstream
+node_upstream -->|"returns responses"| node_proxy
+node_warmup -.->|"probes models"| node_proxy
+node_proxy -.->|"checks support"| node_capabilities
+node_operator -->|"uses dashboard"| node_app
+node_app -->|"routes to"| node_configui
+node_app -->|"routes to"| node_statsui
+node_app -->|"routes to"| node_testui
+node_configui -->|"reads and updates"| node_api
+node_statsui -->|"fetches analytics"| node_api
+node_testui -.->|"probes models"| node_api
+node_api -->|"queries statistics"| node_database
+node_api -.->|"serves MCP endpoint"| node_mcp
+node_mcp -.->|"dispatches tools"| node_loadout
+node_mcp -.->|"dispatches tools"| node_tools
+node_loadout -->|"reads configuration"| node_config
+node_mcp -->|"reads logs"| node_logbuffer
+node_mcp -.->|"reads statistics"| node_database
+node_proxy -.->|"records usage"| node_database
+node_logger -.->|"buffers entries"| node_logbuffer
+
+classDef toneGold fill:#1c1f23,stroke:#c6962d,stroke-width:2px,color:#e1e4e8
+classDef toneGoldRaised fill:#2a2418,stroke:#e5af41,stroke-width:2px,color:#e1e4e8
+classDef tonePhosphor fill:#143028,stroke:#4ecb71,stroke-width:2px,color:#e1e4e8
+classDef toneSurface fill:#141619,stroke:#7a828e,stroke-width:2px,color:#e1e4e8
+classDef toneGunmetal fill:#0a0b0c,stroke:#c6962d,stroke-width:2px,color:#e1e4e8
+class node_api,node_mcp toneGold
+class node_proxy,node_selection,node_health,node_warmup,node_capabilities toneGoldRaised
+class node_config,node_loadout,node_tools,node_logger,node_logbuffer tonePhosphor
+class node_app,node_configui,node_statsui,node_testui toneSurface
+class node_database,node_agent,node_upstream,node_operator toneGunmetal
+style group_gateway fill:#141619,stroke:#c6962d,color:#e1e4e8
+style group_routing fill:#1c1f23,stroke:#e5af41,color:#e1e4e8
+style group_operations fill:#141619,stroke:#4ecb71,color:#e1e4e8
+style group_dashboard fill:#1c1f23,stroke:#7a828e,color:#e1e4e8
+style group_persistence fill:#141619,stroke:#c6962d,color:#e1e4e8
+```
 
 ---
 
