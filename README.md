@@ -13,7 +13,7 @@
 
 <br>
 
-![Architecture](architecture.svg)
+[![Architecture diagram of naranor/ai-revolver](https://gitdiagram.com/naranor/ai-revolver/diagram.png)](https://gitdiagram.com/naranor/ai-revolver?utm_source=readme&utm_medium=picture)
 
 </div>
 
