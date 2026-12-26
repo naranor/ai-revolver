@@ -185,6 +185,13 @@ func TestRecordSuccess(t *testing.T) {
 	}
 }
 
+func TestGetModelLatencyUnknownReturnsZero(t *testing.T) {
+	ResetAllFailures()
+	if got := GetModelLatency("missing-provider", "missing-model"); got != 0 {
+		t.Fatalf("unknown model latency = %d, want 0", got)
+	}
+}
+
 func TestGetBestFallbackModel(t *testing.T) {
 	// Reset tracker
 	ResetAllFailures()
