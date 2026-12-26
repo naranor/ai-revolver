@@ -18,6 +18,7 @@
 </div>
 
 ```mermaid
+%%{init: {"theme":"base","themeVariables":{"darkMode":true,"background":"#0a0b0c","primaryColor":"#141619","primaryTextColor":"#e1e4e8","primaryBorderColor":"#c6962d","lineColor":"#c6962d","textColor":"#e1e4e8","mainBkg":"#141619","nodeBorder":"#c6962d","clusterBkg":"#141619","clusterBorder":"#c6962d","titleColor":"#e1e4e8","edgeLabelBackground":"#141619","nodeTextColor":"#e1e4e8","tertiaryColor":"#1c1f23"}}}%%
 flowchart TD
 
 subgraph group_gateway["API Gateway"]
@@ -82,20 +83,20 @@ node_mcp -.->|"reads statistics"| node_database
 node_proxy -.->|"records usage"| node_database
 node_logger -.->|"buffers entries"| node_logbuffer
 
-classDef toneBrass fill:#ffffff,stroke:#b45309,stroke-width:1.5px,color:#0f172a
-classDef toneWarning fill:#f8fafc,stroke:#f59e0b,stroke-width:1.5px,color:#0f172a
-classDef toneSuccess fill:#ffffff,stroke:#059669,stroke-width:1.5px,color:#0f172a
-classDef toneSurface fill:#f1f5f9,stroke:#64748b,stroke-width:1.5px,color:#0f172a
-classDef toneGunmetal fill:#0a0b0c,stroke:#c6962d,stroke-width:1.5px,color:#e1e4e8
-class node_api,node_mcp toneBrass
-class node_proxy,node_selection,node_health,node_warmup,node_capabilities toneWarning
-class node_config,node_loadout,node_tools,node_logger,node_logbuffer toneSuccess
+classDef toneGold fill:#1c1f23,stroke:#c6962d,stroke-width:2px,color:#e1e4e8
+classDef toneGoldRaised fill:#2a2418,stroke:#e5af41,stroke-width:2px,color:#e1e4e8
+classDef tonePhosphor fill:#143028,stroke:#4ecb71,stroke-width:2px,color:#e1e4e8
+classDef toneSurface fill:#141619,stroke:#7a828e,stroke-width:2px,color:#e1e4e8
+classDef toneGunmetal fill:#0a0b0c,stroke:#c6962d,stroke-width:2px,color:#e1e4e8
+class node_api,node_mcp toneGold
+class node_proxy,node_selection,node_health,node_warmup,node_capabilities toneGoldRaised
+class node_config,node_loadout,node_tools,node_logger,node_logbuffer tonePhosphor
 class node_app,node_configui,node_statsui,node_testui toneSurface
 class node_database,node_agent,node_upstream,node_operator toneGunmetal
-style group_gateway fill:#f8fafc,stroke:#b45309,color:#0f172a
-style group_routing fill:#f1f5f9,stroke:#f59e0b,color:#0f172a
-style group_operations fill:#f8fafc,stroke:#059669,color:#0f172a
-style group_dashboard fill:#f1f5f9,stroke:#64748b,color:#0f172a
+style group_gateway fill:#141619,stroke:#c6962d,color:#e1e4e8
+style group_routing fill:#1c1f23,stroke:#e5af41,color:#e1e4e8
+style group_operations fill:#141619,stroke:#4ecb71,color:#e1e4e8
+style group_dashboard fill:#1c1f23,stroke:#7a828e,color:#e1e4e8
 style group_persistence fill:#141619,stroke:#c6962d,color:#e1e4e8
 ```
 
