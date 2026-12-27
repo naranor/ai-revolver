@@ -21,7 +21,26 @@ func TestIsEmptyCompletionEdgeCases(t *testing.T) {
 		}},
 	}}}
 	if isEmptyCompletion(reasoningText) {
-		t.Fatal("reasoning block with text must count as a completion")
+		t.Fatal("reasoning block with thinking field must count as a completion")
+	}
+
+	reasoningPlainText := &Response{Choices: []Choice{{
+		Message: Message{Content: []interface{}{
+			map[string]interface{}{"type": "reasoning", "text": "because"},
+		}},
+	}}}
+	if isEmptyCompletion(reasoningPlainText) {
+		t.Fatal("reasoning block with text field must count as a completion")
+	}
+
+	mixedBlocks := &Response{Choices: []Choice{{
+		Message: Message{Content: []interface{}{
+			"skip-me",
+			map[string]interface{}{"type": "thinking", "thinking": "plan"},
+		}},
+	}}}
+	if isEmptyCompletion(mixedBlocks) {
+		t.Fatal("non-object content entries must not hide a later thinking block")
 	}
 
 	whitespaceThinking := &Response{Choices: []Choice{{
